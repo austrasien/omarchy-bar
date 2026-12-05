@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
 
@@ -15,7 +16,7 @@ import qs.Commons
 // Shift while hovering the pill hides it (input passes straight through, the
 // pill fades out) so what is under it can be clicked. It comes back once the
 // pointer leaves the pill's corner; with no input the surface cannot see
-// that, so the cursor is polled meanwhile.
+// that, so Hyprland's Lua follows the cursor meanwhile (OverlayState).
 Item {
   id: cut
 
@@ -44,44 +45,30 @@ Item {
     cut.peeking = true
   }
 
-  // The bar has no keyboard focus, so Qt never sees Shift: ask Hyprland
-  // (xkb keycodes 50 and 62, the two Shifts) while the pointer is on the pill.
-  Timer {
-    interval: 120
-    running: cut.active && cut.pillHovered && !cut.peeking
-    repeat: true
-    onTriggered: if (!shiftQuery.running) shiftQuery.running = true
+  // The bar has no keyboard focus, so Qt never sees Shift: Hyprland's Lua
+  // watches it, and the cursor while peeking (OverlayState's peek hook).
+  readonly property string screenName: window.screen ? window.screen.name : ""
+  onPillHoveredChanged: {
+    if (!active) return
+    var m = cut.monitor
+    var ox = m ? m.x : (window.screen ? window.screen.x : 0)
+    var oy = m ? m.y : (window.screen ? window.screen.y : 0)
+    shared.notePillHover(pillHovered, screenName,
+      Qt.rect(ox, oy, cutW + shared.borderSize + 2, cutH + shared.borderSize + 2))
   }
-  Process {
-    id: shiftQuery
-    command: ["hyprctl", "repl", "return hl.is_key_down(50) or hl.is_key_down(62)"]
-    stdout: StdioCollector {
-      onStreamFinished: if (String(text).trim() === "true" && cut.pillHovered) cut.peek()
+  Connections {
+    target: cut.shared
+    function onPeekEvent(peeking, monitor) {
+      if (monitor !== cut.screenName) return
+      if (peeking) cut.peek()
+      else cut.peeking = false
     }
   }
-
-  Timer {
-    interval: 150
-    running: cut.peeking
-    repeat: true
-    onTriggered: if (!peekCursor.running) peekCursor.running = true
-  }
-  Process {
-    id: peekCursor
-    command: ["hyprctl", "cursorpos", "-j"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var c = JSON.parse(String(text || "{}"))
-          var m = cut.monitor
-          var ox = m ? m.x : (cut.window.screen ? cut.window.screen.x : 0)
-          var oy = m ? m.y : (cut.window.screen ? cut.window.screen.y : 0)
-          var x = c.x - ox, y = c.y - oy
-          var w = cut.cutW + cut.shared.borderSize + 2, h = cut.cutH + cut.shared.borderSize + 2
-          if (x < 0 || y < 0 || x > w || y > h) cut.peeking = false
-        } catch (e) {}
-      }
-    }
+  // A config reload mid-peek loses the hook's state, and its unpeek with it.
+  Connections {
+    target: Hyprland
+    enabled: cut.peeking
+    function onRawEvent(event) { if (event.name === "configreloaded") cut.peeking = false }
   }
 
   readonly property var monitor: {

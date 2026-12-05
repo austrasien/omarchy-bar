@@ -25,7 +25,7 @@ Item {
   property var cache: ({})
 
   visible: false
-  onDockedChanged: if (docked) Qt.callLater(align)
+  onDockedChanged: if (docked) { Qt.callLater(align); settle.restart() }
 
   function set(json) {
     try { dock.spec = json ? JSON.parse(json) : null } catch (e) { dock.spec = null }
@@ -95,11 +95,17 @@ Item {
     onLoaded: { try { dock.cache = JSON.parse(text()) || {} } catch (e) { dock.cache = {} } }
   }
 
-  Timer {
-    interval: 250
-    repeat: true
-    running: dock.docked
-    triggeredOnStart: true
-    onTriggered: dock.align()
+  // Measured when docking, and whenever a panel opens: once at once, and
+  // again a moment later, for a panel that grows to fit content arriving
+  // late. Nothing runs while no panel opens.
+  Connections {
+    target: dock.bar
+    enabled: dock.docked
+    function onActivePopoutChanged() {
+      if (!dock.bar.activePopout) return
+      Qt.callLater(dock.align)
+      settle.restart()
+    }
   }
+  Timer { id: settle; interval: 450; onTriggered: dock.align() }
 }

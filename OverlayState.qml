@@ -20,12 +20,11 @@ Item {
   property size wallpaperSize: Qt.size(0, 0)
   // OWE plays these on the desktop; the pill plays them too (WallpaperVideo).
   readonly property bool wallpaperIsVideo: /\.(mp4|webm|mkv|mov|m4v)$/i.test(wallpaper)
-  property var hyprClients: []
-  property var hyprMonitors: []
   property string lastFocus: ""
 
   visible: false
-  onActiveChanged: if (active) refresh.restart()
+  onActiveChanged: if (active) { refresh.restart(); installPeekHook() }
+  Component.onCompleted: if (active) installPeekHook()
 
   // The piece of the wallpaper under `rect` (logical px on its screen), as
   // the screen shows it (scaled to cover, centred): the size to decode the
@@ -98,29 +97,98 @@ Item {
     onRunningChanged: if (running && !background.running) background.running = true
   }
 
-  // The windows and monitors, refreshed on any Hyprland event.
-  Process {
-    id: clients
-    command: ["sh", "-c", "hyprctl clients -j | tr -d '\\n'; echo; hyprctl monitors -j | tr -d '\\n'; echo"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var lines = text.split("\n")
-        try { overlayState.hyprClients = JSON.parse(lines[0]) } catch (e) {}
-        try { overlayState.hyprMonitors = JSON.parse(lines[1]) } catch (e) {}
-      }
+  // The windows and monitors, as Hyprland last described them: Quickshell's
+  // own objects, refreshed over its socket on any Hyprland event that can
+  // move a window (no process).
+  readonly property var hyprClients: {
+    var out = []
+    var all = Hyprland.toplevels.values
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i].lastIpcObject
+      if (c && c.at && c.size) out.push(c)
     }
+    return out
+  }
+  readonly property var hyprMonitors: {
+    var out = []
+    var all = Hyprland.monitors.values
+    for (var i = 0; i < all.length; i++) if (all[i].lastIpcObject && all[i].lastIpcObject.name) out.push(all[i].lastIpcObject)
+    return out
   }
   Timer {
     id: refresh
     interval: 60
-    onTriggered: if (!clients.running) clients.running = true; else restart()
+    onTriggered: { Hyprland.refreshToplevels(); Hyprland.refreshMonitors() }
   }
+
+  // Shift on the pill (OverlayCut's peek), watched inside Hyprland: its Lua
+  // sees every key and the cursor, so nothing polls. A key hook raises a
+  // `custom>>austrazbar>>peek,<monitor>` event when Shift goes down while
+  // the pointer is on a pill, then follows the cursor in the compositor and
+  // raises `unpeek` once it leaves the pill's corner. Installed once per Lua
+  // state: Hyprland starts a fresh one on every config reload.
+  readonly property string peekHook: `(function()
+  if _G.austraz_bar_peek then return hl.dsp.no_op() end
+  local p = { hover = false, peeking = false, turn = 0, mon = "", x = 0, y = 0, w = 0, h = 0 }
+  _G.austraz_bar_peek = p
+  local function inside()
+    local c = hl.get_cursor_pos()
+    local x, y = c.x - p.x, c.y - p.y
+    return x >= 0 and y >= 0 and x <= p.w and y <= p.h
+  end
+  local function watch(turn)
+    hl.timer(function()
+      if not p.peeking or p.turn ~= turn then return end
+      if inside() then return watch(turn) end
+      p.peeking = false
+      hl.dispatch(hl.dsp.event("austrazbar>>unpeek," .. p.mon))
+    end, { timeout = 150, type = "oneshot" })
+  end
+  function p.peek()
+    if p.peeking or not p.hover then return end
+    p.peeking = true
+    p.turn = p.turn + 1
+    hl.dispatch(hl.dsp.event("austrazbar>>peek," .. p.mon))
+    watch(p.turn)
+  end
+  hl.on("input.keyboard.key", function(code, _t, state)
+    if state == 1 and (code == 50 or code == 62) then p.peek() end
+  end)
+  return hl.dsp.no_op()
+end)()`
+  function installPeekHook() { Hyprland.dispatch(peekHook) }
+
+  // The pointer entered (`rect` in global logical px, on monitor `mon`) or
+  // left a pill. Shift already down on entering peeks at once.
+  function notePillHover(hovered, mon, rect) {
+    if (!hovered) {
+      Hyprland.dispatch("(function() local p = _G.austraz_bar_peek if p then p.hover = false end return hl.dsp.no_op() end)()")
+      return
+    }
+    Hyprland.dispatch("(function() local p = _G.austraz_bar_peek if p and not p.peeking then"
+      + " p.hover = true p.mon = " + JSON.stringify(String(mon))
+      + " p.x = " + Math.round(rect.x) + " p.y = " + Math.round(rect.y)
+      + " p.w = " + Math.round(rect.width) + " p.h = " + Math.round(rect.height)
+      + " if hl.is_key_down(50) or hl.is_key_down(62) then p.peek() end end return hl.dsp.no_op() end)()")
+  }
+
+  signal peekEvent(bool peeking, string monitor)
+
   Connections {
     target: Hyprland
     enabled: overlayState.active
     function onRawEvent(event) {
-      // Gaps and border colours only change with the config.
-      if (event.name === "configreloaded" && !options.running) options.running = true
+      // Gaps and border colours only change with the config, and a reload
+      // starts Hyprland's Lua afresh, without the peek hook.
+      if (event.name === "configreloaded") {
+        if (!options.running) options.running = true
+        overlayState.installPeekHook()
+      }
+      if (event.name === "custom") {
+        var m = /^austrazbar>>(peek|unpeek),(.*)$/.exec(String(event.data))
+        if (m) overlayState.peekEvent(m[1] === "peek", m[2])
+        return
+      }
       // A title change moves nothing, and Hyprland re-sends the focus
       // events on every title change of the focused window: only a real
       // focus change counts.

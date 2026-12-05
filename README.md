@@ -19,7 +19,8 @@ Omarchy 4.6's bar and adds:
   on a pill cut out of the window under it, with the wallpaper (a cached
   strip, or a video background on OWE's clock) showing through and that
   window's border along the cut. Shift while hovering hides the pill until
-  the pointer leaves it.
+  the pointer leaves it: a small hook the bar installs in Hyprland's Lua
+  (0.57 or later) watches the key and the cursor, so nothing polls.
 - **IPC `toggleWidget <id>`**: opens or closes a bar widget's panel by plugin
   id.
 
