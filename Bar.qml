@@ -3379,19 +3379,13 @@ Item {
     HoverHandler { id: moduleHover }
 
     // Docked to the HUD (HudDock): the shift that puts this widget's panel
-    // beside the HUD's widget. A binding on positions, so a relayout is
-    // followed in the same frame rather than corrected after it. A slot in
-    // the tray's drawer sits inside the tray's own slot, whose shift moves it
-    // too: it reads that shift so it follows it.
-    readonly property var outerSlot: {
-      for (var p = slot.parent; p; p = p.parent)
-        if (p.widgetHolder !== undefined && p.region !== undefined) return p
-      return null
-    }
+    // beside the HUD's widget. A binding on the position of the slot and of
+    // every item above it, so a relayout is followed in the same frame
+    // rather than corrected after it: that covers the tray's drawer sliding
+    // open under a slot in it, and the tray's own slot shifting.
     readonly property real dockDX: {
       if (!hudDockState.docked) return 0
-      void x; void (parent ? parent.x : 0); void (parent && parent.parent ? parent.parent.x : 0)
-      void (outerSlot ? outerSlot.dockDX : 0)
+      for (var p = slot; p; p = p.parent) void p.x
       return hudDockState.dockDXFor(moduleName, mapToItem(null, 0, 0).x, hudDockState.cache, hudDockState.spec)
     }
 
