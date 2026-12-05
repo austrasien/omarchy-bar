@@ -60,7 +60,7 @@ Item {
   // out of the window under it (OverlayCut). The rest of the bar is gone and
   // takes no input.
   property bool overlay: false
-  OverlayState { id: overlayState; bar: root; active: root.overlay }
+  OverlayState { id: overlayState; bar: root; active: root.overlay && !root.barHidden }
   // Docked to the HUD wallpaper (austraz.hudwall): panels open beside its
   // widget while the bar is hidden (HudDock).
   HudDock { id: hudDockState; bar: root }
@@ -2006,7 +2006,8 @@ Item {
     // An explicit zone instead of Auto, so it moves with the surface's
     // thickness in the same commit (settle below).
     exclusionMode: root.barHidden || root.overlay ? ExclusionMode.Ignore : ExclusionMode.Normal
-    exclusiveZone: surfaceThickness
+    // The overlay pill reserves nothing: an explicit zone wins over Ignore.
+    exclusiveZone: root.overlay ? 0 : surfaceThickness
 
     // sameWindow, not identity: the drag records the QsWindow interface of
     // the slot's window, which is not this PanelWindow object itself.

@@ -20,11 +20,19 @@ Item {
   property size wallpaperSize: Qt.size(0, 0)
   // OWE plays these on the desktop; the pill plays them too (WallpaperVideo).
   readonly property bool wallpaperIsVideo: /\.(mp4|webm|mkv|mov|m4v)$/i.test(wallpaper)
-  property string lastFocus: ""
+  // The focused window's address ("0x…"), from Hyprland's focus events:
+  // a focus change moves nothing, so it needs no refresh.
+  property string focusAddress: ""
 
   visible: false
-  onActiveChanged: if (active) { refresh.restart(); installPeekHook() }
-  Component.onCompleted: if (active) installPeekHook()
+  onActiveChanged: if (active) {
+    refresh.restart()
+    installPeekHook()
+    if (!background.running) background.running = true
+    var a = Hyprland.activeToplevel
+    focusAddress = a && a.lastIpcObject && a.lastIpcObject.address ? String(a.lastIpcObject.address) : ""
+  }
+  Component.onCompleted: if (active) { installPeekHook(); background.running = true }
 
   // The piece of the wallpaper under `rect` (logical px on its screen), as
   // the screen shows it (scaled to cover, centred): the size to decode the
@@ -68,8 +76,8 @@ Item {
   }
 
   // Omarchy's current background, a symlink theme switches repoint
-  // (ln -nsf: deleted, then created again): read with its size, and again
-  // whenever the link is created anew.
+  // (ln -nsf: deleted, then created again): read with its size when the
+  // overlay starts, and again whenever the link changes.
   Process {
     id: background
     command: ["sh", "-c", "p=$(readlink -f \"$1\") && [ -f \"$p\" ] || exit 0; "
@@ -87,14 +95,13 @@ Item {
       }
     }
   }
-  Process {
-    running: overlayState.active
-    command: ["inotifywait", "-m", "-q", "-e", "create", "-e", "moved_to", "--format", "%f",
-      overlayState.bar.stateHome + "/omarchy/current"]
-    stdout: SplitParser {
-      onRead: function(line) { if (String(line) === "background" && !background.running) background.running = true }
-    }
-    onRunningChanged: if (running && !background.running) background.running = true
+  // The link's directory, watched in the shell (no process): what changes
+  // in it is rare, so any change reads the background again.
+  FileView {
+    path: overlayState.active ? overlayState.bar.stateHome + "/omarchy/current" : ""
+    watchChanges: true
+    printErrors: false
+    onFileChanged: if (!background.running) background.running = true
   }
 
   // The windows and monitors, as Hyprland last described them: Quickshell's
@@ -174,6 +181,16 @@ end)()`
 
   signal peekEvent(bool peeking, string monitor)
 
+  readonly property var layoutEvents: ({
+    openwindow: true, closewindow: true, movewindow: true, movewindowv2: true,
+    changefloatingmode: true, fullscreen: true, pin: true, minimized: true,
+    togglegroup: true, moveintogroup: true, moveoutofgroup: true,
+    workspace: true, workspacev2: true, focusedmon: true, focusedmonv2: true,
+    activespecial: true, activespecialv2: true, moveworkspace: true, moveworkspacev2: true,
+    monitoradded: true, monitoraddedv2: true, monitorremoved: true, monitorremovedv2: true,
+    configreloaded: true
+  })
+
   Connections {
     target: Hyprland
     enabled: overlayState.active
@@ -189,14 +206,13 @@ end)()`
         if (m) overlayState.peekEvent(m[1] === "peek", m[2])
         return
       }
-      // A title change moves nothing, and Hyprland re-sends the focus
-      // events on every title change of the focused window: only a real
-      // focus change counts.
-      if (event.name === "windowtitle" || event.name === "windowtitlev2" || event.name === "activewindow") return
       if (event.name === "activewindowv2") {
-        if (event.data === overlayState.lastFocus) return
-        overlayState.lastFocus = event.data
+        overlayState.focusAddress = event.data && event.data !== "," ? "0x" + String(event.data).replace(/^0x/, "") : ""
+        return
       }
+      // Only what can move a window or change the workspace shown; titles,
+      // focus, urgency and the like change nothing the pill draws.
+      if (!overlayState.layoutEvents[event.name]) return
       refresh.restart()
     }
   }

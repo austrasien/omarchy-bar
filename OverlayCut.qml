@@ -28,7 +28,8 @@ Item {
   property Item pillItem: null
   property bool pillHovered: false
   property bool peeking: false
-  readonly property bool active: bar.overlay && !bar.vertical
+  // Off while the bar is hidden: nothing to draw, so nothing to follow.
+  readonly property bool active: bar.overlay && !bar.vertical && !bar.barHidden
 
   // While peeking, nothing takes input.
   readonly property alias inputRegion: region
@@ -98,7 +99,7 @@ Item {
       if (!c.mapped || c.hidden || !c.workspace) continue
       if (special ? c.workspace.name !== special : c.workspace.id !== m.activeWorkspace.id) continue
       if (px < c.at[0] || py < c.at[1] || px > c.at[0] + c.size[0] || py > c.at[1] + c.size[1]) continue
-      if (!best || c.focusHistoryID === 0) best = c
+      if (!best || c.address === cut.shared.focusAddress) best = c
     }
     return best
   }
@@ -204,7 +205,7 @@ Item {
       preferredRendererType: Shape.CurveRenderer
       ShapePath {
         readonly property real h: cutBorder.size / 2
-        strokeColor: cutBorder.w && cutBorder.w.focusHistoryID === 0 ? cut.shared.activeBorder : cut.shared.inactiveBorder
+        strokeColor: cutBorder.w && cutBorder.w.address === cut.shared.focusAddress ? cut.shared.activeBorder : cut.shared.inactiveBorder
         strokeWidth: cutBorder.size
         fillColor: "transparent"
         capStyle: ShapePath.FlatCap
