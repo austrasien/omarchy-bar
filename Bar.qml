@@ -2338,7 +2338,9 @@ Item {
         }
 
         CenterModules {
-          visible: !root.overlay
+          // Hidden but kept: a list that isn't visible unloads its widgets,
+          // and their IPC goes with them.
+          opacity: root.overlay ? 0 : 1
           anchors.fill: parent
           window: barWindow
           pool: horizontalPool
@@ -2365,7 +2367,9 @@ Item {
         }
 
         RightModules {
-          visible: !root.overlay
+          // Hidden but kept: a list that isn't visible unloads its widgets,
+          // and their IPC goes with them.
+          opacity: root.overlay ? 0 : 1
           window: barWindow
           pool: horizontalPool
           id: rightModules
@@ -2382,7 +2386,9 @@ Item {
         CenterSections {
           window: barWindow
           pool: horizontalPool
-          visible: !root.overlay
+          // Hidden but kept: a list that isn't visible unloads its widgets,
+          // and their IPC goes with them.
+          opacity: root.overlay ? 0 : 1
           active: barWindow.centerBesideRight
           besideRight: true
           anchors.right: rightModules.left
