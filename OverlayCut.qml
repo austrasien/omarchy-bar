@@ -101,13 +101,15 @@ Item {
   readonly property var underWindow: {
     var m = cut.monitor
     if (!cut.active || !m || !m.activeWorkspace) return null
-    var wsId = m.specialWorkspace && m.specialWorkspace.id ? m.specialWorkspace.id : m.activeWorkspace.id
+    // By name: Hyprland 0.57 sends no id for an empty specialWorkspace.
+    var special = m.specialWorkspace && m.specialWorkspace.name ? String(m.specialWorkspace.name) : ""
     var px = m.x + cut.cutW + cut.shared.borderSize + 2, py = m.y + cut.cutH + cut.shared.borderSize + 2
     var best = null
     var clients = cut.shared.hyprClients
     for (var i = 0; i < clients.length; i++) {
       var c = clients[i]
-      if (!c.mapped || c.hidden || !c.workspace || c.workspace.id !== wsId) continue
+      if (!c.mapped || c.hidden || !c.workspace) continue
+      if (special ? c.workspace.name !== special : c.workspace.id !== m.activeWorkspace.id) continue
       if (px < c.at[0] || py < c.at[1] || px > c.at[0] + c.size[0] || py > c.at[1] + c.size[1]) continue
       if (!best || c.focusHistoryID === 0) best = c
     }
